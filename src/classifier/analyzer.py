@@ -42,7 +42,9 @@ def analizza_dataset(df: pd.DataFrame) -> pd.DataFrame:
             'FASE_FLUSSO': c.fase_flusso,
             'DIAGNOSI': c.diagnosi,
             'SUGGERIMENTO': c.suggerimento,
-            'DETTAGLI': str(c.dettagli) if c.dettagli else ''
+            'DETTAGLI': str(c.dettagli) if c.dettagli else '',
+            'GIORNI_TOTALI': round(c.giorni_totali, 1),
+            'TIPO_LAVORO': c.tipo_lavoro
         })
     
     return pd.DataFrame(classificazioni)

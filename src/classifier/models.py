@@ -14,3 +14,5 @@ class ClassificazioneRichiesta:
     diagnosi: str
     suggerimento: str
     dettagli: Dict
+    giorni_totali: float = 0.0 # Giorni totali dall'acquisizione
+    tipo_lavoro: str = "" # Descrizione del tipo di lavoro

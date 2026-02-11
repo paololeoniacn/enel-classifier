@@ -135,10 +135,14 @@ if selected_file and process_btn:
                 n_warning = len(df_classificato[df_classificato['CRITICITA'] == 'WARNING'])
                 n_ok = len(df_classificato[df_classificato['CRITICITA'].isin(['OK', 'INFO'])])
                 
+                
                 col1.metric("Totale Richieste", n_totale)
                 col2.metric("Critiche/Bloccate", n_critical, delta=-n_critical, delta_color="inverse")
                 col3.metric("Warning", n_warning, delta=-n_warning, delta_color="inverse")
-                col4.metric("OK/Info", n_ok)
+                
+                # Check if GIORNI_TOTALI has meaningful data
+                avg_days = df_classificato['GIORNI_TOTALI'].mean()
+                col4.metric("Età Media (gg)", f"{avg_days:.1f}" if pd.notna(avg_days) else "N/A")
                 
                 st.markdown("### 📊 Risultati Analisi")
                 
@@ -156,8 +160,9 @@ if selected_file and process_btn:
                             return f'color: {color}; font-weight: bold'
 
                         st.dataframe(
-                            critiche[['ID_RICHIESTA', 'CRITICITA', 'CATEGORIA', 'DIAGNOSI', 'SUGGERIMENTO']]
-                            .style.map(highlight_crit, subset=['CRITICITA']),
+                            critiche[['ID_RICHIESTA', 'TIPO_LAVORO', 'GIORNI_TOTALI', 'CRITICITA', 'CATEGORIA', 'DIAGNOSI', 'SUGGERIMENTO']]
+                            .style.map(highlight_crit, subset=['CRITICITA'])
+                            .format({'GIORNI_TOTALI': "{:.1f}"}),
                             use_container_width=True
                         )
                     else:

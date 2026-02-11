@@ -1,5 +1,6 @@
 from .engine import KnowledgeBase
 import pandas as pd
+from datetime import datetime
 from .constants import Criticita, CategoriaProblema
 from .models import ClassificazioneRichiesta
 
@@ -20,7 +21,26 @@ class ClassifierEngine:
         state_info = self.kb.get_state_info(stato)
         phase = state_info.get('phase', 'SCONOSCIUTO')
         
-        # 4. Map result to our model
+        # 4. Calculate total days if possible
+        total_days = 0.0
+        data_acq = row.get('DATA_ACQUISIZIONE')
+        if pd.notna(data_acq):
+            try:
+                dt_acq = pd.to_datetime(data_acq)
+                total_days = (datetime.now() - dt_acq).total_seconds() / 86400.0
+            except:
+                pass
+
+        # 5. Extract Tipo Lavoro (try common fields)
+        tipo_lavoro = ""
+        # Updated based on CSV inspection: DESCR_TIPO_RICH is the correct field
+        for col in ['DESCR_TIPO_RICH', 'DESCR_TIPO_LAVORO', 'TIPO_PRESTAZIONE']:
+            val = row.get(col)
+            if pd.notna(val):
+                tipo_lavoro = str(val)
+                break
+
+        # 6. Map result to our model
         return ClassificazioneRichiesta(
             id_richiesta=id_richiesta,
             stato_attuale=stato,
@@ -30,5 +50,7 @@ class ClassifierEngine:
             fase_flusso=phase,
             diagnosi=result['diagnosi'],
             suggerimento=result['suggerimento'],
-            dettagli=result['dettagli']
+            dettagli=result['dettagli'],
+            giorni_totali=total_days,
+            tipo_lavoro=tipo_lavoro
         )
