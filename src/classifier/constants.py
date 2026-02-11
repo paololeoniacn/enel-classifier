@@ -20,6 +20,9 @@ class CategoriaProblema(Enum):
     STEP_SALTATO = "STEP_SALTATO"
     DELTA_ANOMALO = "DELTA_ANOMALO"
     TIMEOUT = "TIMEOUT"
+    PREVENTIVAZIONE = "PREVENTIVAZIONE"
+    CONSUNTIVAZIONE = "CONSUNTIVAZIONE"
+    NOTIFICA = "NOTIFICA"
 
 # Mappatura stati -> fase del flusso
 FASE_FLUSSO = {

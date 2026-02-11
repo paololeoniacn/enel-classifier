@@ -1,64 +1,29 @@
-# Enel Classifier Project
+# Enel Requests Classifier
 
-This project implements a classification system for request/quote monitoring.
+This project processes and classifies request/quote monitoring data based on a dynamic knowledge base.
 
-## Project Structure
+## Security Notice
 
-- `src/classifier/`: Source code package
-  - `constants.py`: Enums, thresholds, and mappings
-  - `models.py`: Data models (dataclasses)
-  - `analyzer.py`: Core classification logic
-  - `reporting.py`: Reporting utilities
-- `scripts/`: Executable scripts
-  - `run_classification.py`: Command-line interface to run the classifier
-- `data/`: Data storage
-  - `input/`: Place input CSV files here
-  - `output/`: Generated reports and CSV files
-- `tests/`: Unit tests
-- `handle_project.sh`: Project management script
+The configuration in `config/knowledge_base.yaml` contains critical business rules and private knowledge. **DO NOT COMMIT THIS FILE.**
 
-## Getting Started
+Use `config/knowledge_base.sample.yaml` as a template for new environments.
 
-Use the `handle_project.sh` script to manage the project lifecycle.
+## Setup
 
-### Setup
+1. Copy the sample config:
+   ```bash
+   cp config/knowledge_base.sample.yaml config/knowledge_base.yaml
+   ```
+2. Edit `config/knowledge_base.yaml` with actual rules.
+3. Run the setup:
+   ```bash
+   ./handle_project.sh setup
+   ```
 
-To set up the environment (create virtual environment and install dependencies):
+## Usage
 
+Start the web interface:
 ```bash
-./handle_project.sh setup
+./handle_project.sh app
 ```
 
-### Running the Classifier
-
-To run the classifier on a default input file (`classificazione_richieste.csv`):
-
-```bash
-./handle_project.sh run
-```
-
-To specify input and output files:
-
-```bash
-./handle_project.sh run path/to/input.csv path/to/output.csv
-```
-
-### Cleanup
-
-To clean up the environment (remove virtual environment and temporary files):
-
-```bash
-./handle_project.sh clean
-```
-
-### Testing
-
-To run the test suite:
-
-```bash
-./handle_project.sh test
-```
-
-## Documentation
-
-See [DOCUMENTAZIONE_CLASSIFICATORE.md](DOCUMENTAZIONE_CLASSIFICATORE.md) for detailed documentation on the classification rules and logic.

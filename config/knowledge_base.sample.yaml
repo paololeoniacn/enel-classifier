@@ -1,0 +1,20 @@
+metrics:
+  time_unit: "seconds"
+
+states:
+  - code: "EVA.001"
+    name: "Evasa"
+    phase: "COMPLETATA"
+
+rules:
+  # R1: Richiesta Completata
+  - id: "R_COMPLETED"
+    trigger:
+      type: "state_match"
+      field: "ID_SOTTOSTATO_RICHIESTA"
+      value: "EVA.001"
+    checks:
+      - condition: "always"
+        severity: "OK"
+        diagnosis: "Richiesta evasa correttamente"
+        action: "Nessuna azione richiesta"

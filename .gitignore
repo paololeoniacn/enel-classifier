@@ -8,3 +8,15 @@ data/output/
 log/
 .vscode/
 .idea/
+.streamlit/
+
+# Knowledge Base (Private)
+config/knowledge_base.yaml
+config/*.yaml
+!config/knowledge_base.sample.yaml
+
+# Data
+data/input/*
+!data/input/sample_data.csv
+data/output/*
+processed_*.csv

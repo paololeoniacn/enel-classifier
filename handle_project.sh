@@ -4,10 +4,11 @@
 VENV_DIR="venv"
 PYTHON="${VENV_DIR}/bin/python"
 PIP="${VENV_DIR}/bin/pip"
+STREAMLIT="${VENV_DIR}/bin/streamlit"
 REQUIREMENTS="requirements.txt"
 MAIN_SCRIPT="scripts/run_classification.py"
-DATA_INPUT="classificazione_richieste.csv" # Default input file, relative to project root. Adjust if needed.
-DATA_OUTPUT="data/output/classificazione_richieste_processed.csv"
+DATA_INPUT="data/input/sample_data.csv" # Default input file
+DATA_OUTPUT="data/output/classificazione_richieste_processed_$(date +%Y%m%d_%H%M%S).csv"
 
 # Colors for output
 GREEN='\033[0;32m'
@@ -73,6 +74,12 @@ generate_sample() {
     "$PYTHON" scripts/generate_sample.py
 }
 
+run_app() {
+    check_venv
+    log_info "Starting Streamlit app..."
+    "$STREAMLIT" run scripts/app.py
+}
+
 clean() {
     log_info "Cleaning up..."
     rm -rf "$VENV_DIR"
@@ -94,6 +101,7 @@ help() {
     echo "Commands:"
     echo "  setup           Create virtual environment and install dependencies"
     echo "  run [input] [output] Run the classifier (defaults to $DATA_INPUT)"
+    echo "  app             Run the Streamlit web interface"
     echo "  generate-sample Generate sample data for testing"
     echo "  clean           Remove virtual environment and temporary files"
     echo "  test            Run unit tests"
@@ -110,6 +118,9 @@ case "$1" in
         ;;
     generate-sample)
         generate_sample
+        ;;
+    app)
+        run_app
         ;;
     clean)
         clean
