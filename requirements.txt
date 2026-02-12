@@ -3,3 +3,5 @@ numpy
 pytest
 streamlit
 pyyaml
+oracledb
+python-dotenv

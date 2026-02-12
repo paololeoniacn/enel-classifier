@@ -1,13 +1,17 @@
+
+# Python
 venv/
 __pycache__/
 *.pyc
 .pytest_cache/
-.DS_Store
 *.egg-info/
-data/output/
-log/
+
+# IDE
 .vscode/
 .idea/
+.DS_Store
+
+# Streamlit
 .streamlit/
 
 # Knowledge Base (Private)
@@ -15,8 +19,24 @@ config/knowledge_base.yaml
 config/*.yaml
 !config/knowledge_base.sample.yaml
 
-# Data
+# Data & Config
+data/output/
+log/
+*.log
+
+# Input Data (except sample)
 data/input/*
 !data/input/sample_data.csv
-data/output/*
-processed_*.csv
+
+# Secrets & Environment
+.env
+.env.*
+.env.local
+.env.production
+
+# Oracle Configuration & Wallets
+Wallet_*/
+cwallet.sso
+ewallet.p12
+tnsnames.ora
+sqlnet.ora

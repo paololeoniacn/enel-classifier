@@ -8,6 +8,10 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from classifier.analyzer import analizza_dataset, classifica_richiesta
 from classifier.reporting import genera_report_sintetico
+from database.oracle_client import extract_data
+import json
+from datetime import datetime
+import time # For spinner delay
 
 st.set_page_config(layout="wide", page_title="Enel Classifier")
 
@@ -76,7 +80,15 @@ st.markdown("""
 
 
 def load_data(file_path):
-    return pd.read_csv(file_path)
+    try:
+        df = pd.read_csv(file_path)
+        if 'ID_RICHIESTA' not in df.columns and len(df.columns) == 1:
+            # Fallback for semicolon separator
+            df = pd.read_csv(file_path, sep=';')
+        return df
+    except Exception:
+        # Last resort try with semicolon
+        return pd.read_csv(file_path, sep=';')
 
 # --- Header ---
 st.title("⚡️ Sistema di Classificazione Richieste")
@@ -105,9 +117,63 @@ selected_file = st.sidebar.selectbox("Seleziona file da analizzare", input_files
 
 process_btn = st.sidebar.button("🚀 Avvia Classificazione", use_container_width=True)
 
+# 2. Add Oracle Button if Config Exists
+config_path = os.path.join(os.path.dirname(__file__), '..', 'config', 'extraction_query.json')
+query_name = "Esegui Estrazione"
+if os.path.exists(config_path):
+    try:
+        with open(config_path, 'r') as f:
+            q_conf = json.load(f)
+            query_name = q_conf.get('name', query_name)
+    except:
+        pass
+
+st.sidebar.markdown("---")
+st.sidebar.header("🔌 Connessione DB")
+extract_btn = st.sidebar.button(f"🔄 {query_name}", use_container_width=True)
+
+if extract_btn:
+    timestamp = datetime.now().strftime("%Y%m%d%H%M")
+    new_filename = f"estrazione_{timestamp}.csv"
+    output_path = os.path.join(input_dir, new_filename)
+    
+    # Show info in MAIN area
+    main_placeholder = st.empty()
+    with main_placeholder.container():
+        st.info(f"⏳ Esecuzione query: {query_name}")
+        with st.expander("Dettagli Query", expanded=True):
+            # Load query to show preview
+            try:
+                with open(config_path, 'r') as f:
+                    q_data = json.load(f)
+                    st.code(q_data.get('query_sql', '')[:500] + "...", language='sql')
+                    st.caption(q_data.get('description', ''))
+            except:
+                pass
+    
+    status_text = st.sidebar.empty()
+    status_text.info("Connessione al DB in corso...")
+    
+    try:
+        extract_data(config_path, output_path)
+        status_text.success("Estrazione completata!")
+        main_placeholder.success(f"✅ Dati estratti con successo: {new_filename}")
+        time.sleep(2) # Give time to read
+        st.session_state['auto_run'] = True
+        st.rerun() # Refresh to show new file in list
+    except Exception as e:
+        status_text.error(f"Errore: {e}")
+        st.sidebar.error(f"Dettagli: {e}")
+        main_placeholder.error(f"❌ Errore durante l'estrazione: {e}")
+
 # --- Main Content ---
 
-if selected_file and process_btn:
+if selected_file and (process_btn or st.session_state.get('auto_run', False)):
+    # Reset auto_run immediately so it doesn't loop forever if we change files manually later, 
+    # but we need it to persist for THIS run.
+    # Actually, st.rerun() re-executes the script. If I set auto_run=True, it will run this block on the next pass.
+    # I should probably clear it after use? Or just let it stick until another action?
+    # Let's clear it at the end of the analysis block.
     file_path = os.path.join(input_dir, selected_file)
     
     with st.spinner("Analisi in corso..."):
@@ -137,8 +203,12 @@ if selected_file and process_btn:
                 
                 
                 col1.metric("Totale Richieste", n_totale)
-                col2.metric("Critiche/Bloccate", n_critical, delta=-n_critical, delta_color="inverse")
-                col3.metric("Warning", n_warning, delta=-n_warning, delta_color="inverse")
+                
+                pct_critical = (n_critical / n_totale) * 100 if n_totale > 0 else 0
+                col2.metric("Critiche/Bloccate", n_critical, delta=f"{pct_critical:.1f}% del tot", delta_color="inverse")
+                
+                pct_warning = (n_warning / n_totale) * 100 if n_totale > 0 else 0
+                col3.metric("Warning", n_warning, delta=f"{pct_warning:.1f}% del tot", delta_color="inverse")
                 
                 # Check if GIORNI_TOTALI has meaningful data
                 avg_days = df_classificato['GIORNI_TOTALI'].mean()
@@ -203,6 +273,9 @@ if selected_file and process_btn:
                 output_path = os.path.join(output_dir, output_filename)
                 df_classificato.to_csv(output_path, index=False)
                 st.toast(f"✅ Output salvato in {output_path}")
+                
+            # Reset auto_run
+            st.session_state['auto_run'] = False
 
         except Exception as e:
             st.error(f"Errore durante l'analisi: {e}")
