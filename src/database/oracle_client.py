@@ -125,10 +125,19 @@ def extract_data(query_file: str, output_csv: str, params: dict = None):
             final_params['rownum_clause'] = "" # Remove clause if 0
             
         # 2. Get Query and Apply Params
+        # We also want the query name for logging
+        query_name = "Unknown"
+        try:
+            with open(query_file, 'r') as f:
+                q_data = json.load(f)
+                query_name = q_data.get('name', os.path.basename(query_file))
+        except:
+            query_name = os.path.basename(query_file)
+
         sql_query = load_query_from_json(query_file, final_params)
         
         validate_query_safety(sql_query)
-        logger.info(f"Loaded query from {query_file}")
+        logger.info(f"Loaded query '{query_name}' from {query_file}")
         if params:
             logger.info(f"Query parameters applied: {params}")
 
@@ -146,7 +155,7 @@ def extract_data(query_file: str, output_csv: str, params: dict = None):
             raise e
 
         # 4. Execute and Fetch
-        logger.info("Executing query...")
+        logger.info(f"Executing query: '{query_name}'...")
         df = pd.read_sql(sql_query, conn)
         
         # 5. Save to CSV

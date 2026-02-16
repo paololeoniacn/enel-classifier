@@ -91,8 +91,8 @@ clean() {
 
 run_tests() {
     check_venv
-    log_info "Running tests..."
-    "$PYTHON" -m pytest tests/
+    log_info "Running tests suite (Guardrails & Business Rules)..."
+    "$PYTHON" -m pytest tests/ -v
 }
 
 help() {

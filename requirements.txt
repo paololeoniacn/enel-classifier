@@ -5,3 +5,5 @@ streamlit
 pyyaml
 oracledb
 python-dotenv
+watchdog
+pytest

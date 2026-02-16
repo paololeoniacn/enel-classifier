@@ -9,6 +9,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'src'))
 from classifier.analyzer import analizza_dataset, classifica_richiesta
 from classifier.reporting import genera_report_sintetico
 from database.oracle_client import extract_data
+from database.history_manager import HistoryManager
 import json
 from datetime import datetime
 import time # For spinner delay
@@ -331,8 +332,27 @@ if selected_file and (process_btn or st.session_state.get('auto_run', False)):
             else:
                 # Run Analysis
                 df_classificato = analizza_dataset(df)
+
+                # --- History Saving ---
+                try:
+                    hm = HistoryManager()
+                    run_id = hm.save_run(df_classificato)
+                    
+                    # Delta Analysis (Simple toast for immediate feedback)
+                    delta = hm.get_delta(run_id)
+                    n_new = len(delta['new'])
+                    n_res = len(delta['resolved'])
+                    
+                    msg = f"Run ID {run_id}: "
+                    if n_new > 0: msg += f"🚨 {n_new} Nuovi "
+                    if n_res > 0: msg += f"✅ {n_res} Risolti "
+                    if n_new == 0 and n_res == 0: msg += "Nessuna variazione critica."
+                    
+                    st.toast(msg)
+                except Exception as e:
+                    st.error(f"Errore salvataggio storico: {e}")
                 
-                # --- Dashboard ---
+                 # --- Dashboard ---
                 
                 # 1. Key Metrics
                 col1, col2, col3, col4 = st.columns(4)
@@ -376,7 +396,7 @@ if selected_file and (process_btn or st.session_state.get('auto_run', False)):
                             return f'color: {color}; font-weight: bold'
 
                         st.dataframe(
-                            critiche_df.style.map(highlight_crit, subset=['CRITICITA']), 
+                            critiche_df.style.map(highlight_crit, subset=['CRITICITA']).format({'GIORNI_TOTALI': '{:.1f}'}, na_rep=""), 
                             use_container_width=True,
                             hide_index=True
                         )
@@ -385,7 +405,17 @@ if selected_file and (process_btn or st.session_state.get('auto_run', False)):
 
                 with tab2:
                     st.subheader("Dataset Classificato")
-                    st.dataframe(df_classificato, use_container_width=True)
+                    st.dataframe(
+                        df_classificato, 
+                        use_container_width=True,
+                        column_config={
+                            "GIORNI_TOTALI": st.column_config.NumberColumn(
+                                "Giorni Totali",
+                                help="Giorni trascorsi dall'acquisizione",
+                                format="%.1f"
+                            )
+                        }
+                    )
                     
                     # CSV Download
                     csv = df_classificato.to_csv(index=False).encode('utf-8')

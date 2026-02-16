@@ -5,7 +5,7 @@
     "refresh_interval_minutes": 1,
     "auto_refresh_enabled": false,
     "query_params": {
-        "giorni_backlog": 10,
+        "giorni_backlog": 40,
         "max_rows": 0
     }
 }
