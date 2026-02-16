@@ -57,17 +57,35 @@ def get_connection():
         logger.error(f"Oracle Connection Error: {e}")
         raise
 
-def load_query_from_json(file_path: str) -> str:
+def load_query_from_json(file_path: str, params: dict = None) -> str:
     """
-    Loads the SQL query string from a JSON file.
+    Loads an SQL query from a JSON file and formats it with parameters.
+    Example JSON structure:
+    {
+        "name": "Extraction 1",
+        "query_sql": "SELECT * FROM TABLE WHERE DATE >= SYSDATE - {days}",
+        "description": "..."
+    }
     """
     try:
         with open(file_path, 'r') as f:
             data = json.load(f)
-            query = data.get('query_sql')
-            if not query:
-                raise ValueError("JSON file does not contain 'query_sql' key.")
-            return query
+            query_sql = data.get('query_sql')
+            if not query_sql:
+                raise ValueError("JSON file does not contain 'query_sql' field.")
+            
+            # Merge JSON defaults with provided params
+            default_params = data.get('query_params', {})
+            merged_params = default_params.copy()
+            if params:
+                merged_params.update(params)
+            
+            # Apply parameters
+            for key, value in merged_params.items():
+                # Prevent replacing parts of other keys if names are subsets? No, {key} is explicit.
+                query_sql = query_sql.replace(f"{{{key}}}", str(value))
+                
+            return query_sql
     except Exception as e:
         logger.error(f"Error loading query from {file_path}: {e}")
         raise
@@ -84,17 +102,35 @@ def validate_query_safety(query: str):
     # Additional safety check for obvious DDL/DML keywords at start of lines or statements
     # (Note: SET TRANSACTION READ ONLY is the real enforcement, this is just a pre-check)
 
-def extract_data(query_file: str, output_csv: str):
+def extract_data(query_file: str, output_csv: str, params: dict = None):
     """
     Executes the query and saves the result to a CSV file using pandas.
     Enforces READ ONLY transaction.
     """
     conn = None
     try:
-        # 1. Get Query
-        sql_query = load_query_from_json(query_file)
+        # 1. Prepare Parameters
+        final_params = params.copy() if params else {}
+        
+        # Handle ROWNUM logic
+        max_r = 0
+        try:
+            max_r = int(final_params.get('max_rows', 0))
+        except:
+            pass
+        
+        if max_r > 0:
+            final_params['rownum_clause'] = f"AND ROWNUM <= {max_r}"
+        else:
+            final_params['rownum_clause'] = "" # Remove clause if 0
+            
+        # 2. Get Query and Apply Params
+        sql_query = load_query_from_json(query_file, final_params)
+        
         validate_query_safety(sql_query)
         logger.info(f"Loaded query from {query_file}")
+        if params:
+            logger.info(f"Query parameters applied: {params}")
 
         # 2. Connect
         conn = get_connection()

@@ -37,7 +37,6 @@ def analizza_dataset(df: pd.DataFrame) -> pd.DataFrame:
             'STATO': c.stato_attuale,
             'DESCRIZIONE_STATO': c.descrizione_stato,
             'CRITICITA': c.criticita.name,
-            'CRITICITA_LIVELLO': c.criticita.value,
             'CATEGORIA': c.categoria.value,
             'FASE_FLUSSO': c.fase_flusso,
             'DIAGNOSI': c.diagnosi,

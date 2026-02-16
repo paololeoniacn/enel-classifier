@@ -95,42 +95,180 @@ st.title("⚡️ Sistema di Classificazione Richieste")
 st.markdown("---")
 
 # --- Sidebar ---
-st.sidebar.header("📂 Input Dati")
 input_dir = "data/input"
 output_dir = "data/output"
 
-# Ensure directories exist
-os.makedirs(input_dir, exist_ok=True)
-os.makedirs(output_dir, exist_ok=True)
+# 1. Action Container (Reserved for DB Buttons)
+db_action_container = st.sidebar.container()
+st.sidebar.markdown("---")
 
-# File uploader in sidebar might be better than just listing files
-uploaded_file = st.sidebar.file_uploader("Carica un nuovo file CSV", type="csv")
-if uploaded_file is not None:
-    # Save uploaded file
-    with open(os.path.join(input_dir, uploaded_file.name), "wb") as f:
-        f.write(uploaded_file.getbuffer())
-    st.sidebar.success(f"File {uploaded_file.name} caricato!")
+# 2. Configuration & Scheduling Section
+st.sidebar.header("⚙️ Configurazione & Schedulazione")
 
-# List files
-input_files = [f for f in os.listdir(input_dir) if f.endswith('.csv')]
-selected_file = st.sidebar.selectbox("Seleziona file da analizzare", input_files, index=0 if input_files else None)
+# A. Query Selection
+config_dir = os.path.join(os.path.dirname(__file__), '..', 'config')
+os.makedirs(config_dir, exist_ok=True)
 
-process_btn = st.sidebar.button("🚀 Avvia Classificazione", use_container_width=True)
+query_files = [f for f in os.listdir(config_dir) if f.endswith('.json')]
+query_map = {}
 
-# 2. Add Oracle Button if Config Exists
-config_path = os.path.join(os.path.dirname(__file__), '..', 'config', 'extraction_query.json')
+# Map Query Names to Filenames
+for qf in query_files:
+    try:
+        with open(os.path.join(config_dir, qf), 'r') as f:
+            data = json.load(f)
+            name = data.get('name', qf.replace('.json', '').replace('_', ' ').title())
+            query_map[name] = qf
+    except:
+        query_map[qf] = qf
+
+selected_query_name = None
+default_name = None
+
+# Find default name for extraction_query.json
+for name, filename in query_map.items():
+    if filename == "extraction_query.json":
+        default_name = name
+        break
+
+if query_map:
+    query_names = list(query_map.keys())
+    # Sort names
+    query_names.sort()
+    
+    index = 0
+    if default_name and default_name in query_names:
+        index = query_names.index(default_name)
+        
+    selected_query_name = st.sidebar.selectbox("Query", query_names, index=index)
+    selected_query_file = query_map[selected_query_name]
+else:
+    selected_query_file = "extraction_query.json"
+
+config_path = os.path.join(config_dir, selected_query_file)
+
+# B. Load Config
 query_name = "Esegui Estrazione"
+query_params_defaults = {}
+default_interval = 0
+default_auto_refresh = False
+
 if os.path.exists(config_path):
     try:
         with open(config_path, 'r') as f:
             q_conf = json.load(f)
             query_name = q_conf.get('name', query_name)
+            query_params_defaults = q_conf.get('query_params', {})
+            default_interval = q_conf.get('refresh_interval_minutes', 0)
+            default_auto_refresh = q_conf.get('auto_refresh_enabled', False)
     except:
         pass
 
+# Helper function to persist configuration
+def save_config(widget_key, json_key, section=None):
+    try:
+        new_value = st.session_state[widget_key]
+        if os.path.exists(config_path):
+            with open(config_path, 'r') as f:
+                conf = json.load(f)
+            
+            if section:
+                if section not in conf:
+                    conf[section] = {}
+                conf[section][json_key] = new_value
+            else:
+                conf[json_key] = new_value
+            
+            with open(config_path, 'w') as f:
+                json.dump(conf, f, indent=4)
+            # st.toast(f"Configurazione salvata: {json_key}={new_value}") 
+    except Exception as e:
+        st.error(f"Errore salvataggio config: {e}")
+
+# C. Parameters Input
+selected_params = {}
+if query_params_defaults:
+    with st.sidebar.expander("Parametri Query", expanded=False):
+        for key, default_val in query_params_defaults.items():
+            widget_key = f"param_{key}"
+            
+            # Ensure session state is synced with file on load if not modified yet?
+            # Actually standard initialization:
+            # We pass 'value' from JSON (default_val).
+            # We set 'key'. Streamlit uses 'value' if key is new.
+            # Only catch: "The widget with key ... was created with a default value..." warning if we are not careful.
+            # But here we don't manually set session_state. So it's fine.
+            
+            if isinstance(default_val, int):
+                selected_params[key] = st.number_input(
+                    f"{key}", 
+                    value=default_val, 
+                    step=1,
+                    key=widget_key,
+                    on_change=save_config,
+                    args=(widget_key, key, 'query_params')
+                )
+            else:
+                selected_params[key] = st.text_input(
+                    f"{key}", 
+                    value=str(default_val),
+                    key=widget_key,
+                    on_change=save_config,
+                    args=(widget_key, key, 'query_params')
+                )
+
+# D. Scheduler Input
+
+schedule_interval = st.sidebar.number_input(
+    "Intervallo (minuti)", 
+    min_value=0, 
+    value=default_interval, 
+    step=1, 
+    help="0 per disattivare.",
+    key="refresh_interval_input",
+    on_change=save_config,
+    args=("refresh_interval_input", "refresh_interval_minutes", None)
+)
+
+# Helper function to persist auto-refresh state (Specific for toggle)
+def update_auto_refresh_config():
+    save_config("auto_refresh_state", "auto_refresh_enabled", None)
+
+
+auto_refresh = st.sidebar.toggle(
+    "Attiva Auto-Refresh", 
+    value=default_auto_refresh, # This is used if key not in session state yet (first load)
+    key="auto_refresh_state",
+    on_change=update_auto_refresh_config
+)
+scheduler_placeholder = st.sidebar.empty()
+
+# Draw Button in Top Container (Now we have query_name)
+with db_action_container:
+    st.header("🔌 Connessione DB")
+    extract_btn = st.button(f"🔄 {query_name}", use_container_width=True)
+
+
+# 3. Data Input Section (Moved to Bottom)
 st.sidebar.markdown("---")
-st.sidebar.header("🔌 Connessione DB")
-extract_btn = st.sidebar.button(f"🔄 {query_name}", use_container_width=True)
+st.sidebar.header("📂 Input Dati")
+os.makedirs(input_dir, exist_ok=True)
+os.makedirs(output_dir, exist_ok=True)
+
+# File uploader
+uploaded_file = st.sidebar.file_uploader("Carica un nuovo file CSV", type="csv")
+if uploaded_file is not None:
+    with open(os.path.join(input_dir, uploaded_file.name), "wb") as f:
+        f.write(uploaded_file.getbuffer())
+    st.sidebar.success(f"File {uploaded_file.name} caricato!")
+
+# File Selector
+input_files = sorted([f for f in os.listdir(input_dir) if f.endswith('.csv')], 
+                     key=lambda x: os.path.getmtime(os.path.join(input_dir, x)), 
+                     reverse=True)
+selected_file = st.sidebar.selectbox("Seleziona file da analizzare", input_files, index=0 if input_files else None)
+
+process_btn = st.sidebar.button("🚀 Avvia Classificazione", use_container_width=True)
 
 if extract_btn:
     timestamp = datetime.now().strftime("%Y%m%d%H%M")
@@ -141,39 +279,42 @@ if extract_btn:
     main_placeholder = st.empty()
     with main_placeholder.container():
         st.info(f"⏳ Esecuzione query: {query_name}")
-        with st.expander("Dettagli Query", expanded=True):
-            # Load query to show preview
+        with st.expander("Dettagli Query (Effettiva)", expanded=True):
             try:
-                with open(config_path, 'r') as f:
-                    q_data = json.load(f)
-                    st.code(q_data.get('query_sql', '')[:500] + "...", language='sql')
-                    st.caption(q_data.get('description', ''))
-            except:
-                pass
+                from database.oracle_client import load_query_from_json
+                preview_params = selected_params.copy()
+                max_r = int(preview_params.get('max_rows', 0))
+                if max_r > 0:
+                    preview_params['rownum_clause'] = f"AND ROWNUM <= {max_r}"
+                else:
+                    preview_params['rownum_clause'] = ""
+                
+                final_sql = load_query_from_json(config_path, preview_params)
+                st.code(final_sql, language='sql')
+            except Exception as e:
+                st.error(f"Errore visualizzazione query: {e}")
     
     status_text = st.sidebar.empty()
     status_text.info("Connessione al DB in corso...")
     
     try:
-        extract_data(config_path, output_path)
+        extract_data(config_path, output_path, params=selected_params)
         status_text.success("Estrazione completata!")
         main_placeholder.success(f"✅ Dati estratti con successo: {new_filename}")
-        time.sleep(2) # Give time to read
+        time.sleep(2)
         st.session_state['auto_run'] = True
-        st.rerun() # Refresh to show new file in list
+        st.rerun()
     except Exception as e:
         status_text.error(f"Errore: {e}")
         st.sidebar.error(f"Dettagli: {e}")
         main_placeholder.error(f"❌ Errore durante l'estrazione: {e}")
 
+
 # --- Main Content ---
 
 if selected_file and (process_btn or st.session_state.get('auto_run', False)):
-    # Reset auto_run immediately so it doesn't loop forever if we change files manually later, 
+    # Reset auto_run immediately so it doesn't loop forever, 
     # but we need it to persist for THIS run.
-    # Actually, st.rerun() re-executes the script. If I set auto_run=True, it will run this block on the next pass.
-    # I should probably clear it after use? Or just let it stick until another action?
-    # Let's clear it at the end of the analysis block.
     file_path = os.path.join(input_dir, selected_file)
     
     with st.spinner("Analisi in corso..."):
@@ -216,27 +357,31 @@ if selected_file and (process_btn or st.session_state.get('auto_run', False)):
                 
                 st.markdown("### 📊 Risultati Analisi")
                 
-                # 2. Tabs for detailed view
-                tab1, tab2, tab3 = st.tabs(["🔴 Criticità", "📋 Dati Completi", "📈 Distribuzione"])
+                # --- Tabs for Visualization ---
+                critiche_df = df_classificato[df_classificato['CRITICITA'].isin(['CRITICAL', 'BLOCKED', 'WARNING'])]
+                
+                tab1, tab2, tab3 = st.tabs([
+                    f"🔴 Criticità ({len(critiche_df)})", 
+                    f"📋 Dati Completi ({len(df_classificato)})", 
+                    "📈 Distribuzione"
+                ])
                 
                 with tab1:
                     st.subheader("Richieste che richiedono attenzione")
-                    critiche = df_classificato[df_classificato['CRITICITA'].isin(['CRITICAL', 'BLOCKED', 'WARNING'])]
                     
-                    if not critiche.empty:
+                    if not critiche_df.empty:
                          # Styling the dataframe
                         def highlight_crit(val):
                             color = 'red' if val in ['CRITICAL', 'BLOCKED'] else 'orange' if val == 'WARNING' else 'black'
                             return f'color: {color}; font-weight: bold'
 
                         st.dataframe(
-                            critiche[['ID_RICHIESTA', 'TIPO_LAVORO', 'GIORNI_TOTALI', 'CRITICITA', 'CATEGORIA', 'DIAGNOSI', 'SUGGERIMENTO']]
-                            .style.map(highlight_crit, subset=['CRITICITA'])
-                            .format({'GIORNI_TOTALI': "{:.1f}"}),
-                            use_container_width=True
+                            critiche_df.style.map(highlight_crit, subset=['CRITICITA']), 
+                            use_container_width=True,
+                            hide_index=True
                         )
                     else:
-                        st.success("Nessuna criticità rilevata!")
+                        st.success("Nessuna criticità relavata! 🎉")
 
                 with tab2:
                     st.subheader("Dataset Classificato")
@@ -253,20 +398,20 @@ if selected_file and (process_btn or st.session_state.get('auto_run', False)):
                     )
 
                 with tab3:
+                    st.subheader("Analisi Statistica")
                     col_chart1, col_chart2 = st.columns(2)
                     
                     with col_chart1:
-                        st.subheader("Per Criticità")
+                        st.markdown("#### Distribuzione per Criticità")
                         st.bar_chart(df_classificato['CRITICITA'].value_counts())
                         
                     with col_chart2:
-                        st.subheader("Per Categoria")
+                        st.markdown("#### Distribuzione per Categoria")
                         st.bar_chart(df_classificato['CATEGORIA'].value_counts())
 
                 # Generate Text Report (hidden by default)
                 with st.expander("Vedi Report Testuale Completo"):
                     report = genera_report_sintetico(df_classificato)
-                    st.text(report)
                 
                 # Save Output automatically
                 output_filename = f"processed_{selected_file}"
@@ -283,3 +428,89 @@ if selected_file and (process_btn or st.session_state.get('auto_run', False)):
 
 elif not selected_file:
      st.info("👈 Carica o seleziona un file CSV dalla sidebar per iniziare.")
+
+# --- Scheduler Execution Logic ---
+if auto_refresh and schedule_interval > 0:
+    # Initialize last run to 0 to force immediate execution on first toggle
+    if 'last_auto_extract' not in st.session_state:
+        st.session_state['last_auto_extract'] = 0
+    
+    # Calculate next run
+    last_run = st.session_state['last_auto_extract']
+    next_run = last_run + (schedule_interval * 60)
+    now = time.time()
+    
+    if now >= next_run:
+        # Time strictly passed, run immediately
+        
+        # --- Visual Feedback in Main Area (Like Manual Button) ---
+        main_placeholder = st.empty()
+        with main_placeholder.container():
+            st.info(f"⏳ Esecuzione schedulata: {query_name}")
+            with st.expander("Dettagli Query (Effettiva)", expanded=True):
+                try:
+                    from database.oracle_client import load_query_from_json
+                    preview_params = selected_params.copy()
+                    max_r = int(preview_params.get('max_rows', 0))
+                    if max_r > 0:
+                        preview_params['rownum_clause'] = f"AND ROWNUM <= {max_r}"
+                    else:
+                        preview_params['rownum_clause'] = ""
+                    
+                    final_sql = load_query_from_json(config_path, preview_params)
+                    st.code(final_sql, language='sql')
+                except Exception as e:
+                    st.error(f"Errore visualizzazione query: {e}")
+
+        # Update Sidebar status too
+        scheduler_placeholder.info("⏳ Esecuzione in corso...")
+        
+        timestamp = datetime.now().strftime("%Y%m%d%H%M")
+        new_filename = f"estrazione_{timestamp}.csv"
+        output_path = os.path.join(input_dir, new_filename)
+        
+        try:
+            extract_data(config_path, output_path, params=selected_params)
+            
+            # Success Feedback
+            st.toast(f"✅ Auto-Estrazione completata: {new_filename}")
+            main_placeholder.success(f"✅ Auto-Estrazione completata: {new_filename}")
+            
+            st.session_state['last_auto_extract'] = time.time()
+            st.session_state['auto_run'] = True # Trigger analysis on reload
+            time.sleep(2) 
+            st.rerun()
+        except Exception as e:
+            st.sidebar.error(f"Errore schedulazione: {e}")
+            main_placeholder.error(f"❌ Errore schedulazione: {e}")
+            time.sleep(60)
+            st.rerun()
+            
+    else:
+        # Client-side Countdown using Streamlit's HTML component
+        seconds_left = int(next_run - now)
+        next_run_str = datetime.fromtimestamp(next_run).strftime("%H:%M:%S")
+        scheduler_placeholder.info(f"⏳ Prossimo run alle {next_run_str}")
+        
+        # Inject JS to reload page when time is up
+        # Add a small buffer (e.g. 1s) to ensure server time has passed
+        js_timeout = (seconds_left + 1) * 1000 
+        
+        if js_timeout > 0:
+            import streamlit.components.v1 as components
+            # Javascript to refresh page
+            components.html(
+                f"""
+                <script>
+                    var timeout = {js_timeout};
+                    if (timeout > 0) {{
+                        setTimeout(function() {{
+                            window.parent.location.reload();
+                        }}, timeout);
+                    }}
+                </script>
+                """,
+                height=0,
+                width=0
+            )
+
