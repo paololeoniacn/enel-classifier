@@ -102,12 +102,17 @@ def validate_query_safety(query: str):
     # Additional safety check for obvious DDL/DML keywords at start of lines or statements
     # (Note: SET TRANSACTION READ ONLY is the real enforcement, this is just a pre-check)
 
-def extract_data(query_file: str, output_csv: str, params: dict = None):
+import time
+
+# ... (imports)
+
+def extract_data(query_file: str, output_csv: str, params: dict = None) -> float:
     """
-    Executes the query and saves the result to a CSV file using pandas.
-    Enforces READ ONLY transaction.
+    Executes the query and saves the result to a CSV file.
+    Returns the execution time in seconds.
     """
     conn = None
+    start_time = time.time()
     try:
         # 1. Prepare Parameters
         final_params = params.copy() if params else {}
@@ -146,9 +151,8 @@ def extract_data(query_file: str, output_csv: str, params: dict = None):
 
         # 3. Enforce Read-Only Mode
         try:
-            cur = conn.cursor()
-            cur.execute("SET TRANSACTION READ ONLY")
-            cur.close()
+            with conn.cursor() as cur:
+                cur.execute("SET TRANSACTION READ ONLY")
             logger.info("Session set to READ ONLY mode.")
         except Exception as e:
             logger.error(f"Failed to set READ ONLY mode: {e}")
@@ -156,13 +160,27 @@ def extract_data(query_file: str, output_csv: str, params: dict = None):
 
         # 4. Execute and Fetch
         logger.info(f"Executing query: '{query_name}'...")
-        df = pd.read_sql(sql_query, conn)
+        
+        # Measure query execution specifically, or total time? 
+        # User asked "tempo impiegato da ogni query", so let's stick to total function time or just query + fetch
+        # Let's keep start_time at function entry to capture everything including connect/setup which is relevant for UX
+        
+        with conn.cursor() as cursor:
+            cursor.execute(sql_query)
+            if cursor.description:
+                columns = [col[0] for col in cursor.description]
+                data = cursor.fetchall()
+                df = pd.DataFrame(data, columns=columns)
+            else:
+                df = pd.DataFrame()
         
         # 5. Save to CSV
         if not df.empty:
             df.to_csv(output_csv, index=False, sep=';', encoding='utf-8')
-            logger.info(f"Data extracted successfully! ({len(df)} rows)")
+            elapsed_time = time.time() - start_time
+            logger.info(f"Data extracted successfully! ({len(df)} rows) in {elapsed_time:.2f} seconds")
             logger.info(f"Saved to: {output_csv}")
+            return elapsed_time
         else:
             logger.warning("Query returned no results.")
             # We raise an error so the UI knows no file was created

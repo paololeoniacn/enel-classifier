@@ -244,11 +244,38 @@ auto_refresh = st.sidebar.toggle(
 )
 scheduler_placeholder = st.sidebar.empty()
 
-# Draw Button in Top Container (Now we have query_name)
+# Draw Buttons for EACH Query found
+selected_run_file = None      # Which file to run
+selected_run_params = None    # which params to use
+selected_run_name = None      # Name for UI
+
 with db_action_container:
     st.header("🔌 Connessione DB")
-    extract_btn = st.button(f"🔄 {query_name}", use_container_width=True)
-
+    
+    # Iterate all available queries
+    for q_name_label, q_file_name in query_map.items():
+        # Check if this query is the one currently "configured" in sidebar
+        is_configured = (q_file_name == selected_query_file)
+        
+        # Button label
+        btn_label = f"🚀 {q_name_label}"
+        if is_configured:
+            btn_label += " (Configurata)"
+            
+        if st.button(btn_label, key=f"btn_run_{q_file_name}", use_container_width=True):
+            selected_run_file = q_file_name
+            selected_run_name = q_name_label
+            # If it's the configured one, use the Sidebar Params (which might be modified by user)
+            if is_configured:
+                selected_run_params = selected_params
+            else:
+                # Load defaults from the JSON file itself
+                try:
+                    with open(os.path.join(config_dir, q_file_name), 'r') as f:
+                        q_data = json.load(f)
+                        selected_run_params = q_data.get('query_params', {})
+                except:
+                    selected_run_params = {}
 
 # 3. Data Input Section (Moved to Bottom)
 st.sidebar.markdown("---")
@@ -271,38 +298,45 @@ selected_file = st.sidebar.selectbox("Seleziona file da analizzare", input_files
 
 process_btn = st.sidebar.button("🚀 Avvia Classificazione", use_container_width=True)
 
-if extract_btn:
+# 4. Handle Execution (if button pressed)
+if selected_run_file:
+    # Use the identified file and params
+    run_config_path = os.path.join(config_dir, selected_run_file)
+    
     timestamp = datetime.now().strftime("%Y%m%d%H%M")
-    new_filename = f"estrazione_{timestamp}.csv"
+    # Sanitize name for filename
+    safe_name = selected_run_name.replace(' ', '_').lower()
+    new_filename = f"estrazione_{safe_name}_{timestamp}.csv"
     output_path = os.path.join(input_dir, new_filename)
     
     # Show info in MAIN area
     main_placeholder = st.empty()
     with main_placeholder.container():
-        st.info(f"⏳ Esecuzione query: {query_name}")
-        with st.expander("Dettagli Query (Effettiva)", expanded=True):
+        st.info(f"⏳ Esecuzione query: {selected_run_name}")
+        with st.expander("Dettagli Query & Parametri", expanded=True):
             try:
                 from database.oracle_client import load_query_from_json
-                preview_params = selected_params.copy()
+                preview_params = selected_run_params.copy()
                 max_r = int(preview_params.get('max_rows', 0))
                 if max_r > 0:
                     preview_params['rownum_clause'] = f"AND ROWNUM <= {max_r}"
                 else:
                     preview_params['rownum_clause'] = ""
                 
-                final_sql = load_query_from_json(config_path, preview_params)
+                final_sql = load_query_from_json(run_config_path, preview_params)
                 st.code(final_sql, language='sql')
             except Exception as e:
                 st.error(f"Errore visualizzazione query: {e}")
     
     status_text = st.sidebar.empty()
-    status_text.info("Connessione al DB in corso...")
+    status_text.info(f"Connessione DB ({selected_run_name})...")
     
     try:
-        extract_data(config_path, output_path, params=selected_params)
-        status_text.success("Estrazione completata!")
-        main_placeholder.success(f"✅ Dati estratti con successo: {new_filename}")
+        elapsed = extract_data(run_config_path, output_path, params=selected_run_params)
+        status_text.success(f"Estrazione completata in {elapsed:.1f}s!")
+        main_placeholder.success(f"✅ Dati estratti con successo: {new_filename} ({elapsed:.1f}s)")
         time.sleep(2)
+        # Force refresh to show new file
         st.session_state['auto_run'] = True
         st.rerun()
     except Exception as e:
@@ -311,17 +345,22 @@ if extract_btn:
         main_placeholder.error(f"❌ Errore durante l'estrazione: {e}")
 
 
+
 # --- Main Content ---
+# Ensure selected_file is defined even if not in sidebar flow (init)
+if 'selected_file' not in locals():
+    selected_file = None
 
 if selected_file and (process_btn or st.session_state.get('auto_run', False)):
-    # Reset auto_run immediately so it doesn't loop forever, 
-    # but we need it to persist for THIS run.
-    file_path = os.path.join(input_dir, selected_file)
+    st.session_state['auto_run'] = False # Reset auto-run flag after triggering
+    
+    # 1. Load Data
+    input_path = os.path.join(input_dir, selected_file)
     
     with st.spinner("Analisi in corso..."):
         try:
             # Load Data
-            df = load_data(file_path)
+            df = load_data(input_path)
             
             # Check columns
             required_columns = ['ID_RICHIESTA', 'ID_SOTTOSTATO_RICHIESTA', 'DESCR_SOTTOSTATO_RICHIESTA']
@@ -428,16 +467,94 @@ if selected_file and (process_btn or st.session_state.get('auto_run', False)):
                     )
 
                 with tab3:
-                    st.subheader("Analisi Statistica")
-                    col_chart1, col_chart2 = st.columns(2)
+                    st.subheader("📊 Analisi Multidimensionale")
                     
-                    with col_chart1:
-                        st.markdown("#### Distribuzione per Criticità")
-                        st.bar_chart(df_classificato['CRITICITA'].value_counts())
+                    col_p1, col_p2 = st.columns(2)
+                    
+                    # 1. Pivot Matrix: Category vs Severity
+                    with col_p1:
+                        st.markdown("##### 🔥 Matrice Criticità per Categoria")
+                        pivot_cat = pd.pivot_table(
+                            df_classificato, 
+                            index='CATEGORIA', 
+                            columns='CRITICITA', 
+                            aggfunc='size', 
+                            fill_value=0
+                        )
+                        # Reorder columns: Critical first
+                        ordered_cols = [c for c in ['CRITICAL', 'BLOCKED', 'WARNING', 'INFO', 'OK'] if c in pivot_cat.columns]
+                        pivot_cat = pivot_cat[ordered_cols]
                         
-                    with col_chart2:
-                        st.markdown("#### Distribuzione per Categoria")
-                        st.bar_chart(df_classificato['CATEGORIA'].value_counts())
+                        # Add Total Column
+                        pivot_cat['Total'] = pivot_cat.sum(axis=1)
+                        # Sort by Total desc
+                        pivot_cat = pivot_cat.sort_values('Total', ascending=False).drop(columns='Total') # Remove Total for heatmap viz, or keep?
+                        # Let's keep data clean for heatmap.
+                        
+                        st.dataframe(
+                            pivot_cat.style.background_gradient(cmap='Reds', axis=None), 
+                            use_container_width=True
+                        )
+
+                    # 2. Pivot Matrix: State vs Severity
+                    with col_p2:
+                        st.markdown("##### 📍 Top 10 Stati per Criticità")
+                        pivot_state = pd.pivot_table(
+                            df_classificato, 
+                            index='DESCRIZIONE_STATO', 
+                            columns='CRITICITA', 
+                            aggfunc='size', 
+                            fill_value=0
+                        )
+                        pivot_state = pivot_state[[c for c in ordered_cols if c in pivot_state.columns]]
+                        
+                        # Sort by Critical count if exists, else Total
+                        sort_col = 'CRITICAL' if 'CRITICAL' in pivot_state.columns else pivot_state.columns[0]
+                        pivot_state = pivot_state.sort_values(sort_col, ascending=False).head(10)
+                        
+                        st.dataframe(
+                            pivot_state.style.background_gradient(cmap='YlOrRd', axis=None),
+                            use_container_width=True
+                        )
+
+                    st.markdown("---")
+                    
+                    # 3. Drill Down by Work Type
+                    if 'TIPO_LAVORO' in df_classificato.columns and df_classificato['TIPO_LAVORO'].nunique() > 1:
+                        st.markdown("##### 🛠 Analisi per Tipo Lavoro")
+                        # Split TIPO_LAVORO Analysis
+                        pivot_work = pd.pivot_table(
+                            df_classificato,
+                            index='TIPO_LAVORO',
+                            columns='CRITICITA',
+                            aggfunc='size',
+                            fill_value=0
+                        )
+                        pivot_work = pivot_work[[c for c in ordered_cols if c in pivot_work.columns]]
+                        st.bar_chart(pivot_work, stack=True)
+                    
+                    # 4. Aging Buckets
+                    st.markdown("##### ⏳ Distribuzione Età Pratiche (Giorni)")
+                    # Create Buckets safely handling NAs
+                    if 'GIORNI_TOTALI' in df_classificato.columns:
+                        # Copy to avoid SettingWithCopy warning on slice
+                        df_age = df_classificato.copy()
+                        df_age['GIORNI_TOTALI'] = pd.to_numeric(df_age['GIORNI_TOTALI'], errors='coerce').fillna(0)
+                        
+                        df_age['Fascia Età'] = pd.cut(
+                            df_age['GIORNI_TOTALI'], 
+                            bins=[-1, 3, 7, 30, 9999], 
+                            labels=['< 3gg', '3-7 gg', '7-30 gg', '> 30 gg']
+                        )
+                        
+                        pivot_age = pd.pivot_table(
+                            df_age, 
+                            index='Fascia Età', 
+                            columns='CRITICITA', 
+                            aggfunc='size', 
+                            fill_value=0
+                        )
+                        st.bar_chart(pivot_age)
 
                 # Generate Text Report (hidden by default)
                 with st.expander("Vedi Report Testuale Completo"):
@@ -500,11 +617,12 @@ if auto_refresh and schedule_interval > 0:
         output_path = os.path.join(input_dir, new_filename)
         
         try:
-            extract_data(config_path, output_path, params=selected_params)
+            elapsed = extract_data(config_path, output_path, params=selected_params)
             
             # Success Feedback
-            st.toast(f"✅ Auto-Estrazione completata: {new_filename}")
-            main_placeholder.success(f"✅ Auto-Estrazione completata: {new_filename}")
+            msg = f"✅ Auto-Estrazione completata: {new_filename} ({elapsed:.1f}s)"
+            st.toast(msg)
+            main_placeholder.success(msg)
             
             st.session_state['last_auto_extract'] = time.time()
             st.session_state['auto_run'] = True # Trigger analysis on reload

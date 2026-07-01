@@ -12,7 +12,9 @@ __pycache__/
 .DS_Store
 
 # Streamlit
-.streamlit/
+.streamlit/secrets.toml
+# Allow config.toml for shared theme settings
+!.streamlit/config.toml
 
 # Knowledge Base (Private)
 config/knowledge_base.yaml
@@ -30,9 +32,10 @@ data/input/*
 
 # Secrets & Environment
 .env
-.env.*
 .env.local
 .env.production
+# Explicitly allow example file
+!.env.example
 
 # Oracle Configuration & Wallets
 Wallet_*/
